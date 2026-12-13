@@ -156,12 +156,35 @@ export const api = {
 		items: (companyId, id) => request('get', `/companies/${companyId}/inbox-sources/${id}/items`),
 		test: (companyId, settings, password, id = null) => request('post', `/companies/${companyId}/inbox-test`, { settings, password, id }),
 	},
+	bankSync: {
+		get: (companyId) => request('get', `/companies/${companyId}/bank-sync`),
+		save: (companyId, data) => request('put', `/companies/${companyId}/bank-sync/settings`, data),
+		test: (companyId) => request('post', `/companies/${companyId}/bank-sync/test`),
+		institutions: (companyId, country) => request('get', `/companies/${companyId}/bank-sync/institutions`, undefined, { country }),
+		connect: (companyId, institution, country, psuType) => request('post', `/companies/${companyId}/bank-sync/connections`, { institution, country, psuType }),
+		reconnect: (companyId, id) => request('post', `/companies/${companyId}/bank-sync/connections/${id}/reconnect`),
+		assign: (companyId, id, accounts) => request('put', `/companies/${companyId}/bank-sync/connections/${id}/accounts`, { accounts }),
+		sync: (companyId, id) => request('post', `/companies/${companyId}/bank-sync/connections/${id}/sync`),
+		syncAll: (companyId) => request('post', `/companies/${companyId}/bank-sync/sync`),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/bank-sync/connections/${id}`),
+	},
 	backup: {
 		get: (companyId) => request('get', `/companies/${companyId}/backup`),
 		save: (companyId, data) => request('put', `/companies/${companyId}/backup`, data),
 		run: (companyId) => request('post', `/companies/${companyId}/backup/run`),
 		verify: (companyId, fileId) => request('post', `/companies/${companyId}/backup/${fileId}/verify`),
 		downloadUrl: (companyId) => url(`/companies/${companyId}/backup/download`),
+	},
+	assets: {
+		list: (companyId, year) => request('get', `/companies/${companyId}/assets`, undefined, { year }),
+		candidates: (companyId) => request('get', `/companies/${companyId}/assets/candidates`),
+		create: (companyId, data) => request('post', `/companies/${companyId}/assets`, data),
+		update: (companyId, id, data) => request('put', `/companies/${companyId}/assets/${id}`, data),
+		remove: (companyId, id) => request('delete', `/companies/${companyId}/assets/${id}`),
+	},
+	restore: {
+		check: (path) => request('post', '/restore/check', { path }),
+		run: (path) => request('post', '/restore', { path }),
 	},
 	members: {
 		list: (companyId) => request('get', `/companies/${companyId}/members`),
@@ -289,6 +312,7 @@ export const api = {
 	cashBasis: {
 		year: (companyId, year) => request('get', `/companies/${companyId}/cash-basis/${year}`),
 		csvUrl: (companyId, year) => url(`/companies/${companyId}/cash-basis/${year}/csv`),
+		pdfUrl: (companyId, year) => url(`/companies/${companyId}/cash-basis/${year}/pdf`),
 	},
 	accounting: {
 		settings: (companyId) => request('get', `/companies/${companyId}/accounting-settings`),

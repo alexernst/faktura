@@ -35,7 +35,7 @@ into the tax forms (AT: Beilage E 1a, DE: Anlage EÜR).
 | category | key, see below |
 | description | |
 | net, vat_rate_e6, tax | cents / rate ×10^6 |
-| deductible | input tax deductible (false for small businesses, entertainment share etc.) |
+| deductible | input tax deductible (false for small businesses, receipts without VAT etc.) |
 | private_percent_e6 | private share that is not a business expense (e.g. phone 30 %) |
 
 Booking works like finalizing an invoice: one transaction assigns the number,
@@ -61,7 +61,7 @@ for now (**review**: line numbers per year).
 | rent | 9180 Miet- und Pachtaufwand, Leasing | Miete / Pacht / Leasing |
 | commissions_licences | 9190 Provisionen an Dritte, Lizenzgebühren | Übrige Betriebsausgaben |
 | advertising | 9200 Werbe- und Repräsentationsaufwendungen | Werbekosten |
-| entertainment | 9200 (only 50 % deductible in AT and 70 % in DE, **review**) | Bewirtungsaufwendungen (nicht abziehbarer Teil gesondert) |
+| entertainment | 9200 (the summary counts 50 %, § 20 Abs. 1 Z 3 EStG; DE 70 %, § 4 Abs. 5 Satz 1 Nr. 2 EStG; input tax in full) | Bewirtungsaufwendungen (nicht abziehbarer Teil gesondert) |
 | interest | 9220 Zinsen und ähnliche Aufwendungen | Schuldzinsen |
 | social_insurance | 9225 Eigene Pflichtversicherungsbeiträge | (not a business expense in DE, Sonderausgaben) |
 | office | 9230 Übrige Betriebsausgaben | Laufende EDV-Kosten / Arbeitsmittel |
@@ -70,10 +70,44 @@ for now (**review**: line numbers per year).
 | fees | 9230 | Gebühren, Beiträge |
 | other | 9230 Übrige Betriebsausgaben | Übrige unbeschränkt abziehbare Betriebsausgaben |
 
-Fixed assets above the low-value threshold (AT EUR 1,000 since 2023,
-DE EUR 800 / pool EUR 250–1,000 since 2018, **review**) need an asset register
-with depreciation; Phase 2 records them under `depreciation` per year and the
-register follows later.
+Fixed assets above the low-value threshold go into the asset register
+(below); their depreciation replaces the receipt in the summary.
+
+## Asset register (Bookkeeping → Fixed assets)
+
+Table `faktura_assets`: name, category (`depreciation` or `low_value_assets`),
+acquisition and in-service date, cost (cents), useful life, method
+(`immediate`, `linear`, `declining`), declining rate, private share,
+disposal date, optional link to the receipt line it was bought with
+(`expense_id`, `expense_line_id`, unique per company).
+
+"Take over from a booked receipt" lists booked, not reversed receipt lines of
+the two categories that are not linked yet. The cost is net plus the VAT that
+is not deductible (gross without input tax deduction).
+
+The rules come from the country module (`getDepreciationRules()`):
+
+| | AT | DE |
+|---|---|---|
+| Low-value limit (immediate write-off) | EUR 1,000 (§ 13 EStG) | EUR 800 net (§ 6 Abs. 2 EStG) |
+| First year | half-year rule: in service after 30 June = half (§ 7 Abs. 2 EStG) | by months, month of acquisition included (§ 7 Abs. 1 Satz 4 EStG) |
+| Declining balance | acquired since 1 July 2020, max 30 % (§ 7 Abs. 1a EStG) | acquired 2020–2022 (max 25 %, 2.5 × linear), April–December 2024 (20 %, 2 ×), July 2025 – 2027 (30 %, 3 ×) (§ 7 Abs. 2 EStG) |
+
+`OCA\Faktura\Asset\Depreciation::schedule()` computes the yearly amounts:
+linear is cost / life (first year pro rata), the last year takes the rest;
+declining balance switches to linear on the remaining value as soon as that
+is higher. In the year of disposal the remaining book value is written off.
+The private share reduces the amount that counts as expense.
+
+In the cash-basis summary a linked receipt line no longer counts as expense
+(its deductible input tax still does); each asset adds its business share of
+the year's depreciation to its category, dated 31 December
+(reference `AfA <name>`). Assets are part of the backup and the restore.
+
+Not modelled: DE pool for EUR 250–1,000 (Sammelposten), AT exclusions from
+declining balance (buildings, intangible and used assets, cars other than
+electric ones: the user chooses), proceeds of a sale (income, enter it
+separately), the booking export of depreciation.
 
 ## Income
 
@@ -92,8 +126,17 @@ Small businesses have no VAT, all amounts are gross. The AT gross method
 ## Yearly summary
 
 `GET /companies/{id}/cash-basis/{year}`: income (net, VAT), expenses per
-category with the country's form field, profit. CSV export for the tax
-advisor. PDF later.
+category with the country's form field, profit. CSV export of the single
+entries.
+
+`GET /companies/{id}/cash-basis/{year}/pdf` ("Year-end report (PDF)" in the
+summary, `AnnualReportService`, template `templates/pdf/annual-report.html.twig`
+in the company's colours, font and logo): result, the values per form field
+(AT Kennzahlen of the Beilage E 1a, merged by number; DE line labels of the
+Anlage EÜR, plus received VAT and paid input tax with the gross method),
+expenses by category, non-deductible entertainment, the asset register of the
+year, for small businesses the turnover of the year and the year before
+against the limits, and the single entries. German only, like the forms.
 
 ## Travel expenses (second step)
 
@@ -113,7 +156,7 @@ to the expense, which serves as the own receipt ("Eigenbeleg").
 ## Out of scope for Phase 2
 
 Double-entry bookkeeping, balance sheets, VAT returns (UVA/UStVA, Phase 4
-with the exports), asset register with depreciation schedules.
+with the exports).
 
 ## Reading receipts (e-invoices, PDF text, OCR) and bulk import
 

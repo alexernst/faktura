@@ -53,8 +53,11 @@
 - [x] Suggestions from the PDF text layer and OCR (Nextcloud task processing, needs an OCR provider app); receipt import from a folder, upload and drag and drop, duplicate hint
 - [x] Receipt inbox (docs/expense-inbox.md): IMAP mailboxes and folders in Nextcloud Files are checked in the background; rules (sender, recipient, subject, file name, exclusions, regular expressions), file types, intervals, mark read / flag / move mails, move imported files; password encrypted with ICrypto; no duplicates (per mail attachment and by content); history, notifications, `occ faktura:inbox:check`
 - [ ] Receipt inbox follow-ups: OAuth login for Gmail / Microsoft 365 (only app passwords now), invoices sent as download links instead of attachments, one draft per mail when a mail carries PDF and XML of the same invoice, default category per rule, IMAP IDLE (push) instead of polling
+- [x] Entertainment counts only with its deductible share (AT 50 %, DE 70 %) in the cash-basis summary, hint in the expense editor
 - [ ] OCR during bulk import (background job)
-- [ ] Asset register with depreciation schedules, manual income entries, PDF of the summary
+- [x] Asset register (Bookkeeping → Fixed assets): linear, declining balance and immediate write-off by the country rules, taken over from booked receipts; depreciation replaces the receipt in the cash-basis summary
+- [x] Year-end report as PDF: values per field of the Beilage E 1a / Anlage EÜR, expenses by category, asset register, small-business turnover, single entries
+- [ ] Manual income entries (e.g. interest, sale of assets), VAT payments to / refunds from the tax office (DE gross method), depreciation in the DATEV/RZL booking export
 ## Phase 3 – Payments (CSV, CAMT.053, PayPal, SEPA pain.008)
 - [x] CAMT.052/053/054 parser
 - [x] Generic CSV import with column mapping, PayPal CSV import
@@ -79,6 +82,8 @@
 - [x] Revoke suggestion for final return reasons (MD01, AC04, AC06, AG01, MD07)
 - [ ] Amendment of the creditor name (OrgnlCdtrSchmeId/Nm)
 - [x] ZIP archives with several CAMT files (common in AT online banking); overlapping statements are taken once
+- [x] Automatic bank sync via PSD2 (Enable Banking, provider interface `BankSyncProvider` for more): daily background fetch, "Fetch now", account assignment, consent expiry reminders, strict automatic booking (AutoBookPolicy) with a daily summary notification (docs/bank-sync.md)
+- [ ] Bank sync: more providers (e.g. GoCardless Bank Account Data, FinTS directly), occ command, real-world test with N26/AT banks (needs an Enable Banking production application)
 ## Phase 4 – Exports (BMD, RZL, DATEV), ebInterface, Peppol
 - [x] Booking export for the tax advisor: DATEV Buchungsstapel (EXTF 7.0, DE) and RZL booking import (AT), per month, quarter or year, with editable SKR03/SKR04/EKR default accounts (see docs/accounting-export.md)
 - [ ] BMD booking import (AT): postponed (decision 2026-12-10), needs the BMD import specification
@@ -99,7 +104,7 @@
 
 ## Backup
 - [x] Backup export per company (docs/backup.md): ZIP with all tables as JSON and CSV, all referenced files, manifest with SHA-256; by hand, as download or on a schedule (daily/weekly/monthly) into a Files folder with retention; check of stored backups; `occ faktura:backup:run|verify`; MCP group "backup"
-- [ ] Restore: import a backup into an empty company (new ids, files re-uploaded, finalized documents keep number, content hash and audit chain)
+- [x] Restore a backup as a new company (UI and `occ faktura:backup:restore`): new ids, files re-uploaded, finalized documents keep number and content hash, audit chain verifies (original ids kept for restored entries), recurring invoices paused and inbox sources off
 - [ ] Backup target outside Nextcloud (e.g. WebDAV/S3/SFTP) or encrypted ZIP, if needed
 
 ## AI assistants (MCP)
@@ -114,6 +119,7 @@
 - [ ] Nextcloud 36 once available
 
 ## Open tax / legal questions
+- Bank sync (Enable Banking): without a contract an application runs in "restricted mode" (only own linked accounts). Enable Banking describes that mode as for evaluation and "individual non-commercial use"; whether a business account of a sole trader / small business may be used that way is unclear. Check the terms ("Restriction of Use") or ask Enable Banking; a paid contract is available on request.
 - Incoming reverse charge / intra-community acquisitions (VAT category AE or K on a received e-invoice): the expense is taken over with 0 % and a warning. The buyer's own VAT liability and the matching input tax (AT KZ 057/066 or 070/065, DE Kz 46/47, 89/93, 61/67) are not booked yet; needs a decision how to record them.
 - Small businesses: the advance VAT return (UVA / UStVA) is hidden from the navigation unless "Show advance VAT return for small businesses" is turned on. Assumption: a small business only has to file when VAT is owed anyway, e.g. as recipient of EU services (reverse charge, AT § 19 Abs. 1 UStG, DE § 13b UStG), domestic reverse charge (construction) or intra-Community acquisitions above the acquisition threshold (AT EUR 11,000, DE EUR 12,500). Whether the tax office can still request returns from an AT small business, and whether a zero return is ever needed, is not confirmed. Showing the entry automatically needs reverse-charge purchases to be recorded first (see above).
 - AT/ebInterface: does e-rechnung.gv.at accept `CreditMemo` with positive amounts for corrections; when to use `CancelledOriginalDocument` (see docs/ebinterface.md).
@@ -131,7 +137,8 @@
 - Cash-basis summary (Phase 2): AT uses the net method, DE the gross method of the Anlage EÜR (VAT received as income, input tax as expense); VAT payments to / refunds from the tax office are not recorded yet, so the DE profit is incomplete. Income is booked when the payment is recorded; payments are split into net and VAT in the ratio of the invoice. Credit-note refunds reduce income.
 - Travel allowances (Phase 2): AT Tagesgeld EUR 30 per 24 h (EUR 26.40 before 2025), above 3 h 1/12 per started hour, Kilometergeld EUR 0.50 (0.42 before 2025); DE EUR 14 (> 8 h, arrival/departure day) / EUR 28 (full day), EUR 0.30/km. Not modelled: AT minimum distance/duration rules for self-employed, Nächtigungsgeld, foreign rates, DE meal deductions and three-month limit. Rates to be reviewed every year.
 - VAT return (Phase 2): output VAT by issue date (accrual; AT strictly by the month of supply / invoice, § 19 Abs. 2 UStG) or by payment (cash basis), input tax by receipt date for both (AT: Ist-Besteuerer above EUR 2 m turnover only deduct when paid, not modelled). Field mapping: AT 022/029/006/124, 017 (K), 011 (G), 021 only for domestic reverse charge, EU services not in the U 30; DE 81/86, 41 (K), 43 (G), 60 (domestic § 13b), 21 (EU services). Not covered: acquisitions (igE), § 13b as recipient, Eigenverbrauch, corrections of earlier periods, ZM. To be reviewed.
-- Entertainment ("Bewirtung") is booked in full; AT allows only 50 % as an expense (§ 20 Abs. 1 Z 3 EStG) and DE 70 % (§ 4 Abs. 5 Nr. 2 EStG), with input tax rules of their own. Not modelled yet, the user has to adjust the private/non-deductible share. To be reviewed.
+- Entertainment ("Bewirtung"): the cash-basis summary counts AT 50 % (§ 20 Abs. 1 Z 3 EStG, business partners, mainly advertising purpose) and DE 70 % (§ 4 Abs. 5 Satz 1 Nr. 2 EStG) of the business share as expense; the input tax stays fully deductible. DE: established (§ 15 Abs. 1a UStG, BFH). AT: sources differ on whether the input tax of a 50 % meal is fully deductible (WKO: yes; others tie it to the 50 %); we deduct it in full, open. Not modelled: AT pure representation (0 %) and entertainment as part of the service (100 %), DE entertaining only employees (100 %); users choose another category or a private share for those. The DATEV/RZL booking export still books the full amount to the entertainment account (the non-deductible part is usually a separate account, e.g. SKR03 4654); to be added if needed.
+- Asset register: AT low-value limit EUR 1,000 (§ 13 EStG, since 2023), half-year rule (§ 7 Abs. 2 EStG), declining balance max 30 % for assets acquired since 1 July 2020 (§ 7 Abs. 1a EStG); DE EUR 800 net (§ 6 Abs. 2 EStG), first year by months, declining balance only for movable assets acquired in 2020–2022 (25 %), April–December 2024 (20 %) and July 2025 – December 2027 (30 %, "Investitionssofortprogramm"). Not checked: AT exclusions from declining balance (buildings, intangible, used assets, cars other than electric), DE pool (Sammelposten EUR 250–1,000, § 6 Abs. 2a EStG), DE optional immediate write-off of digital assets (BMF 2021/2022, 1 year useful life: possible with life 1). Whether the rounding (whole cents per year, rest in the last year) matches what the tax office expects is untested. Rates and periods to be reviewed when the law changes.
 - Expense category mapping to E 1a Kennzahlen and Anlage EÜR lines (which change every year) to be reviewed by a tax advisor; low-value assets (GWG) are mapped to depreciation.
 - Invoices with a service period produce an empty delivery element in the XML (warning PEPPOL-EN16931-R008, not an error).
 - Peppol UBL: without a buyer reference from the customer, BT-10 is filled with the contact person, the customer number or the customer name, because Peppol requires BT-10 or an order reference (PEPPOL-EN16931-R003). Check that recipients accept this.

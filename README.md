@@ -10,6 +10,10 @@ AI assistants such as Claude can work with Faktura through its built-in
 MCP server, see [docs/mcp.md](docs/mcp.md). It is off until an admin
 enables it under Administration settings → Faktura.
 
+Bank transactions can be fetched automatically once a day through
+Enable Banking (PSD2), with clear payments booked on their invoices; off by
+default, see [docs/bank-sync.md](docs/bank-sync.md).
+
 ![Overview with open and overdue invoices](screenshots/overview.png)
 
 More screenshots in [screenshots/](screenshots/) (made with fictional demo
@@ -76,6 +80,13 @@ docker compose -f docker-compose.dev.yml --profile multidb up -d
 docker compose -f docker-compose.dev.yml exec -u www-data nextcloud-pgsql php occ app:enable faktura
 docker compose -f docker-compose.dev.yml exec -u www-data nextcloud-pgsql \
   php custom_apps/faktura/vendor/bin/phpunit -c custom_apps/faktura/tests/phpunit.integration.xml
+
+# Browser tests (Playwright, tests/e2e) of the main flows: company, customer,
+# invoice, payment, expense, asset, cash-basis summary and its PDF. Starts a
+# fresh Nextcloud on http://localhost:8099 (E2E_PORT) with the built app.
+npm run build
+npx playwright install chromium   # or E2E_DOCKER=1: Playwright's Docker image
+npm run test:e2e                  # E2E_KEEP=1 keeps Nextcloud running
 ```
 
 Runtime libraries are scoped into `vendor-scoped/` (see docs/architecture.md);

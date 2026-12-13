@@ -126,6 +126,12 @@
 				:key="'accounting-' + state.companyId"
 				:companyId="state.companyId"
 				:owner="currentCompany.role === 'owner'" />
+			<AssetRegister
+				v-else-if="view === 'assets'"
+				:key="'assets-' + state.companyId"
+				:companyId="state.companyId"
+				:viewer="!canEdit"
+				:smallBusiness="!!currentCompany.smallBusiness" />
 			<CashBasisReport
 				v-else-if="view === 'cash-basis'"
 				:key="'cash-basis-' + state.companyId"
@@ -185,6 +191,7 @@ import {
 	mdiExport,
 	mdiFileDocumentEditOutline,
 	mdiFileDocumentOutline,
+	mdiLaptop,
 	mdiPackageVariantClosed,
 	mdiPercentBoxOutline,
 	mdiPlus,
@@ -205,6 +212,7 @@ import NcIconSvgWrapper from '@nextcloud/vue/components/NcIconSvgWrapper'
 import NcLoadingIcon from '@nextcloud/vue/components/NcLoadingIcon'
 import NcNoteCard from '@nextcloud/vue/components/NcNoteCard'
 import NcSelect from '@nextcloud/vue/components/NcSelect'
+import AssetRegister from './assets/AssetRegister.vue'
 import BankImport from './bank/BankImport.vue'
 import DocumentEditor from './documents/DocumentEditor.vue'
 import DocumentList from './documents/DocumentList.vue'
@@ -246,6 +254,7 @@ const allNavigation = [
 		caption: t('faktura', 'Bookkeeping'),
 		items: [
 			{ view: 'expenses', name: t('faktura', 'Expenses'), icon: mdiReceiptTextOutline },
+			{ view: 'assets', name: t('faktura', 'Fixed assets'), icon: mdiLaptop },
 			{ view: 'cash-basis', name: t('faktura', 'Cash-basis summary'), icon: mdiChartBoxOutline },
 			{ view: 'vat-return', name: t('faktura', 'VAT return'), icon: mdiPercentBoxOutline },
 			{ view: 'accounting', name: t('faktura', 'Accounting export'), icon: mdiExport },

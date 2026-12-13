@@ -31,6 +31,7 @@ class CashBasisService {
 		private ExpenseMapper $expenses,
 		private ExpenseLineMapper $lines,
 		private CountryRegistry $countries,
+		private AssetService $assets,
 	) {
 	}
 
@@ -41,6 +42,7 @@ class CashBasisService {
 	 *   vat: array{incomeField: string, received: int, inputTaxField: string, inputTax: int},
 	 *   expenses: list<array{category: string, label: string, field: string, amount: int, count: int}>,
 	 *   expenseTotal: int, profit: int,
+	 *   nonDeductible: list<array{category: string, label: string, percent: int, law: string, full: int, amount: int}>,
 	 *   entries: list<array{date: string, kind: string, reference: string, category: string, field: string, net: int, tax: int, amount: int}>
 	 * }
 	 */
@@ -50,6 +52,7 @@ class CashBasisService {
 		$country = $this->countries->get($company->getCountryCode());
 		$rules = $country->getCashBasisRules((bool)$company->getSmallBusiness());
 		$fields = $country->getExpenseFormFields();
+		$limited = $country->getLimitedExpenseShares();
 		$gross = $rules['vatMethod'] === 'gross';
 		$entries = [];
 
@@ -66,13 +69,24 @@ class CashBasisService {
 				'field' => $rules['incomeField'], 'net' => $amount - $tax, 'tax' => $tax, 'amount' => $gross ? $amount : $amount - $tax];
 		}
 
+		$depreciation = $this->assets->forCashBasis($companyId, $year);
+		$assetLines = array_flip($depreciation['linkedLines']);
 		$booked = $this->expenses->findBookedPaidIn($companyId, $year);
 		$linesByExpense = $this->lines->findByExpenses($companyId, array_map(static fn ($e): int => (int)$e->getId(), $booked));
 		$categories = [];
+		$nonDeductible = [];
 		$inputTax = 0;
 		foreach ($booked as $expense) {
 			$deductibleExpense = $expense->getDeductibleTax() !== 0;
 			foreach ($linesByExpense[$expense->getId()] ?? [] as $line) {
+				if (isset($assetLines[(int)$line->getId()])) {
+					// Bought an asset: its depreciation counts instead (below); the input tax is deductible now
+					$deductible = $deductibleExpense
+						? ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $line->getPrivatePercentE6(), false)
+						: 0;
+					$inputTax += $deductible;
+					continue;
+				}
 				$private = $line->getPrivatePercentE6();
 				$deductible = $deductibleExpense
 					? ExpenseCalculator::deductibleTax($line->getTax(), (bool)$line->getDeductible(), $private, false)
@@ -81,6 +95,14 @@ class CashBasisService {
 				$amount = ExpenseCalculator::businessShare($line->getNet() + $line->getTax(), $private) - $deductible;
 				$inputTax += $deductible;
 				$key = $line->getCategory();
+				if (isset($limited[$key])) {
+					// Only partly deductible (entertainment); the input tax stays deductible
+					$full = $amount;
+					$amount = self::percentOf($full, $limited[$key]['percent']);
+					$nonDeductible[$key] ??= ['category' => $key, 'label' => ExpenseCategories::label($key), 'percent' => $limited[$key]['percent'], 'law' => $limited[$key]['law'], 'full' => 0, 'amount' => 0];
+					$nonDeductible[$key]['full'] += $full;
+					$nonDeductible[$key]['amount'] += $full - $amount;
+				}
 				$categories[$key] ??= ['category' => $key, 'label' => ExpenseCategories::label($key), 'field' => $fields[$key] ?? '', 'amount' => 0, 'count' => 0];
 				$categories[$key]['amount'] += $amount;
 				$categories[$key]['count']++;
@@ -88,6 +110,14 @@ class CashBasisService {
 					'reference' => trim($expense->getNumber() . ' ' . $expense->getSupplierName()), 'category' => $key,
 					'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => $deductible, 'amount' => $gross ? $amount + $deductible : $amount];
 			}
+		}
+		foreach ($depreciation['entries'] as ['asset' => $asset, 'amount' => $amount]) {
+			$key = $asset->getCategory();
+			$categories[$key] ??= ['category' => $key, 'label' => ExpenseCategories::label($key), 'field' => $fields[$key] ?? '', 'amount' => 0, 'count' => 0];
+			$categories[$key]['amount'] += $amount;
+			$categories[$key]['count']++;
+			$entries[] = ['date' => sprintf('%04d-12-31', $year), 'kind' => 'expense', 'reference' => 'AfA ' . $asset->getName(),
+				'category' => $key, 'field' => $fields[$key] ?? '', 'net' => $amount, 'tax' => 0, 'amount' => $amount];
 		}
 		$order = array_flip(array_keys(ExpenseCategories::LABELS));
 		uasort($categories, static fn (array $a, array $b): int => ($order[$a['category']] ?? 99) <=> ($order[$b['category']] ?? 99));
@@ -108,6 +138,7 @@ class CashBasisService {
 			'vat' => ['incomeField' => $rules['vatIncomeField'], 'received' => $income['tax'], 'inputTaxField' => $rules['inputTaxField'], 'inputTax' => $inputTax],
 			'expenses' => array_values($categories),
 			'expenseTotal' => $expenseTotal,
+			'nonDeductible' => array_values($nonDeductible),
 			'profit' => $profit,
 			'entries' => $entries,
 		];
@@ -129,6 +160,11 @@ class CashBasisService {
 		$csv = (string)stream_get_contents($out);
 		fclose($out);
 		return "\u{FEFF}" . $csv;
+	}
+
+	/** Share of an amount in whole percent, commercially rounded. */
+	public static function percentOf(int $amount, int $percent): int {
+		return BigDecimal::of($amount)->multipliedBy($percent)->dividedBy(100, 0, RoundingMode::HALF_UP)->toInt();
 	}
 
 	/** VAT part of a payment, in the ratio of the document. */
