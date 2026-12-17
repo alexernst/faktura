@@ -14,6 +14,9 @@ use OCP\IDBConnection;
  * @extends CompanyScopedMapper<Expense>
  */
 class ExpenseMapper extends CompanyScopedMapper {
+	/** A draft saved this long after its creation was saved by a person */
+	public const CHECKED_AFTER_SECONDS = 5;
+
 	public function __construct(IDBConnection $db) {
 		parent::__construct($db, 'faktura_expenses', Expense::class);
 	}
@@ -140,6 +143,37 @@ class ExpenseMapper extends CompanyScopedMapper {
 	}
 
 	/** Whether an expense with this supplier receipt number exists (same VAT ID or name). */
+	/**
+	 * The newest expense of a supplier that a person has checked: booked,
+	 * or a draft saved again after it was created (CHECKED_AFTER_SECONDS). Reversals are left out.
+	 * Matched by VAT ID, or by the exact name when there is no VAT ID.
+	 */
+	public function findLatestChecked(int $companyId, ?string $supplierVatId, ?string $supplierName): ?Expense {
+		$qb = $this->db->getQueryBuilder();
+		$e = $qb->expr();
+		if ($supplierVatId !== null && $supplierVatId !== '') {
+			$supplier = $e->eq('supplier_vat_id', $qb->createNamedParameter($supplierVatId));
+		} elseif ($supplierName !== null && trim($supplierName) !== '') {
+			$supplier = $e->eq('supplier_name', $qb->createNamedParameter($supplierName));
+		} else {
+			return null;
+		}
+		$qb->select('*')
+			->from($this->getTableName())
+			->where($e->eq('company_id', $qb->createNamedParameter($companyId, IQueryBuilder::PARAM_INT)))
+			->andWhere($supplier)
+			->andWhere($e->isNull('reverses_id'))
+			->andWhere($e->orX(
+				$e->eq('status', $qb->createNamedParameter('booked')),
+				// Saved again later; created_at and updated_at of a new draft may differ by a second
+				$e->gt('updated_at', $qb->createFunction('created_at + ' . self::CHECKED_AFTER_SECONDS)),
+			))
+			->orderBy('id', 'DESC')
+			->setMaxResults(1);
+		$found = $this->findEntities($qb);
+		return $found[0] ?? null;
+	}
+
 	public function existsReceipt(int $companyId, string $receiptNumber, ?string $supplierVatId, ?string $supplierName): bool {
 		$qb = $this->db->getQueryBuilder();
 		$e = $qb->expr();
